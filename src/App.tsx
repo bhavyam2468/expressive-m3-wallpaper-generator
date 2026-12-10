@@ -61,6 +61,27 @@ function Thumb({ s, archetype, onClick, active, label }: { s: Settings; archetyp
   );
 }
 
+// Keeps its own draft so partial input like "#67" can be typed; only valid hex is committed.
+function HexField({ value, onCommit }: { value: string; onCommit: (hex: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  return (
+    <input
+      value={draft}
+      spellCheck={false}
+      aria-label="Seed color hex"
+      onChange={(e) => {
+        const v = e.target.value.trim();
+        setDraft(v);
+        const hex = v.startsWith("#") ? v : `#${v}`;
+        if (/^#[0-9a-f]{6}$/i.test(hex)) onCommit(hex);
+      }}
+      onBlur={() => setDraft(value)}
+      className="w-full rounded-xl bg-[var(--sch)] px-3 py-2 font-mono text-sm uppercase outline-none"
+    />
+  );
+}
+
 export default function App() {
   const [hist, setHist] = useState<{ past: Settings[]; present: Settings; future: Settings[] }>(() => ({ past: [], present: initialSettings(), future: [] }));
   const s = hist.present;
@@ -409,7 +430,7 @@ export default function App() {
                       <input type="color" value={s.seedHex} onChange={(e) => set({ seedHex: e.target.value })} className="absolute inset-0 cursor-pointer opacity-0" />
                     </label>
                     <div className="flex-1">
-                      <input value={s.seedHex} onChange={(e) => /^#[0-9a-f]{6}$/i.test(e.target.value) && set({ seedHex: e.target.value })} className="w-full rounded-xl bg-[var(--sch)] px-3 py-2 font-mono text-sm uppercase outline-none" />
+                      <HexField value={s.seedHex} onCommit={(hex) => set({ seedHex: hex })} />
                       <button type="button" onClick={() => set({ seedHex: randomSeedHex(Math.random) }, true)} className="mt-1.5 text-xs text-[var(--p)]">⟳ Random hue</button>
                     </div>
                   </div>

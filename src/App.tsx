@@ -3,7 +3,7 @@ import { compose, type Composition } from "./lib/compose";
 import { buildPalette, randomSeedHex, seedsFromImage, VARIANTS, type VariantName } from "./lib/color";
 import { hashSeed, makeRng, randomSeed } from "./lib/rng";
 import { FAMILY_LABEL, SHAPES, getShape, type Family } from "./lib/shapes";
-import { ARCHETYPES, BG_STYLES, DEFAULT_SETTINGS, FORMATS, PATTERNS, getDims, type ArchetypeId, type Settings } from "./lib/types";
+import { ARCHETYPES, BG_STYLES, DEFAULT_SETTINGS, FORMATS, PATTERNS, getDims, sanitizeSettings, type ArchetypeId, type Settings } from "./lib/types";
 import { decodeSettings, dmsDeepLink, downloadJSON, downloadPNG, downloadSVG, encodeSettings } from "./lib/export";
 import { Guides, Wallpaper } from "./components/Wallpaper";
 import { Chip, IconButton, Section, Segmented, Slider, Toggle } from "./components/ui";
@@ -23,7 +23,11 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
 
 const loadFavs = (): Fav[] => {
   try {
-    return JSON.parse(localStorage.getItem("kaleido.favs") || "[]");
+    const raw: unknown = JSON.parse(localStorage.getItem("kaleido.favs") || "[]");
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter((f) => f && typeof f === "object" && typeof f.id === "string")
+      .map((f) => ({ id: f.id, at: Number(f.at) || 0, settings: sanitizeSettings(f.settings) }));
   } catch {
     return [];
   }

@@ -215,6 +215,12 @@ export function getShape(id: string): ShapeGeom {
     geom = toGeom((SHAPE_BY_ID[id] ?? SHAPES[0]).build());
   }
   cache.set(id, geom);
+  // Library shapes are a fixed set, but every reroll can mint new blob ids. Cap the cache so long sessions don't grow it forever.
+  if (cache.size > 400) {
+    for (const k of cache.keys()) {
+      if (k.startsWith("blob:") && k !== id) { cache.delete(k); break; }
+    }
+  }
   return geom;
 }
 

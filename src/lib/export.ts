@@ -1,6 +1,6 @@
 import type { Composition } from "./compose";
 import { getShape } from "./shapes";
-import { DEFAULT_SETTINGS, type Settings } from "./types";
+import { DEFAULT_SETTINGS, sanitizeSettings, type Settings } from "./types";
 
 export function svgString(svg: SVGSVGElement): string {
   const clone = svg.cloneNode(true) as SVGSVGElement;
@@ -88,8 +88,7 @@ export function encodeSettings(s: Settings): string {
 
 export function decodeSettings(hash: string): Settings | null {
   try {
-    const obj = JSON.parse(unb64url(hash));
-    return { ...DEFAULT_SETTINGS, ...obj };
+    return sanitizeSettings(JSON.parse(unb64url(hash)));
   } catch {
     return null;
   }

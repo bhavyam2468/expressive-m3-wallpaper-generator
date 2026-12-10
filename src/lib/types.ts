@@ -1,5 +1,5 @@
 import type { Family } from "./shapes";
-import type { Spec, VariantName } from "./color";
+import { VARIANTS, type Spec, type VariantName } from "./color";
 
 export const ARCHETYPES = [
   { id: "hero", label: "Hero + satellites", blurb: "One dominant on a power point, orbiting accents" },
@@ -110,6 +110,44 @@ export const DEFAULT_SETTINGS: Settings = {
   autoCoordinate: true,
   safeArea: false,
 };
+
+const FAMILIES: readonly Family[] = ["geometric", "cookie", "burst", "clover", "organic", "pixel"];
+const ARCHETYPE_IDS: readonly string[] = ["auto", "scatter", ...ARCHETYPES.map((a) => a.id)];
+
+/**
+ * Merge untrusted settings (share URL hash, old localStorage favorites) over the
+ * defaults, dropping anything with the wrong type or an unknown enum value.
+ * Without this a bad link or a favorite saved by an older build crashes the app.
+ */
+export function sanitizeSettings(raw: unknown): Settings {
+  const out: Settings = { ...DEFAULT_SETTINGS };
+  if (!raw || typeof raw !== "object") return out;
+  const obj = raw as Record<string, unknown>;
+  const o = out as Record<string, unknown>;
+  for (const k of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {
+    const v = obj[k];
+    const def = DEFAULT_SETTINGS[k];
+    if (v === undefined) continue;
+    if (typeof def === "number" && typeof v === "number" && Number.isFinite(v)) o[k] = v;
+    else if (typeof def === "boolean" && typeof v === "boolean") o[k] = v;
+    else if (typeof def === "string" && typeof v === "string") o[k] = v;
+  }
+  if (Array.isArray(obj.families)) out.families = obj.families.filter((f): f is Family => FAMILIES.includes(f as Family));
+  if (!ARCHETYPE_IDS.includes(out.archetype)) out.archetype = DEFAULT_SETTINGS.archetype;
+  if (!FORMATS.some((f) => f.id === out.format)) out.format = DEFAULT_SETTINGS.format;
+  if (!(VARIANTS as readonly string[]).includes(out.variant)) out.variant = DEFAULT_SETTINGS.variant;
+  if (out.spec !== "2021" && out.spec !== "2025") out.spec = DEFAULT_SETTINGS.spec;
+  if (!/^#[0-9a-f]{6}$/i.test(out.seedHex)) out.seedHex = DEFAULT_SETTINGS.seedHex;
+  if (!(BG_STYLES as readonly string[]).includes(out.bgStyle)) out.bgStyle = DEFAULT_SETTINGS.bgStyle;
+  if (out.pattern !== "auto" && !(PATTERNS as readonly string[]).includes(out.pattern)) out.pattern = DEFAULT_SETTINGS.pattern;
+  out.seed = out.seed >>> 0;
+  out.attempts = Math.round(Math.min(80, Math.max(1, out.attempts)));
+  out.contrast = Math.min(1, Math.max(-1, out.contrast));
+  for (const k of ["density", "negativeSpace", "chaos", "tension", "focal", "depth", "punch", "patternScale", "patternStrength"] as const) {
+    out[k] = Math.min(1, Math.max(0, out[k]));
+  }
+  return out;
+}
 
 export function getDims(s: Settings): { w: number; h: number } {
   const f = FORMATS.find((x) => x.id === s.format) ?? FORMATS[0];

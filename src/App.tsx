@@ -3,7 +3,7 @@ import { compose, type Composition } from "./lib/compose";
 import { buildPalette, randomSeedHex, seedsFromImage, VARIANTS, type VariantName } from "./lib/color";
 import { hashSeed, makeRng, randomSeed } from "./lib/rng";
 import { FAMILY_LABEL, SHAPES, getShape, type Family } from "./lib/shapes";
-import { ARCHETYPES, BG_STYLES, DEFAULT_SETTINGS, FORMATS, PATTERNS, getDims, type ArchetypeId, type Settings } from "./lib/types";
+import { ARCHETYPES, BG_STYLES, DEFAULT_SETTINGS, FORMATS, PATTERNS, getDims, sanitizeSettings, type ArchetypeId, type Settings } from "./lib/types";
 import { decodeSettings, dmsDeepLink, downloadJSON, downloadPNG, downloadSVG, encodeSettings } from "./lib/export";
 import { Guides, Wallpaper } from "./components/Wallpaper";
 import { Chip, IconButton, Section, Segmented, Slider, Toggle } from "./components/ui";
@@ -23,7 +23,11 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
 
 const loadFavs = (): Fav[] => {
   try {
-    return JSON.parse(localStorage.getItem("kaleido.favs") || "[]");
+    const raw: unknown = JSON.parse(localStorage.getItem("kaleido.favs") || "[]");
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter((f) => f && typeof f === "object" && typeof f.id === "string")
+      .map((f) => ({ id: f.id, at: Number(f.at) || 0, settings: sanitizeSettings(f.settings) }));
   } catch {
     return [];
   }
@@ -57,15 +61,37 @@ function Thumb({ s, archetype, onClick, active, label }: { s: Settings; archetyp
   );
 }
 
+// Keeps its own draft so partial input like "#67" can be typed; only valid hex is committed.
+function HexField({ value, onCommit }: { value: string; onCommit: (hex: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  return (
+    <input
+      value={draft}
+      spellCheck={false}
+      aria-label="Seed color hex"
+      onChange={(e) => {
+        const v = e.target.value.trim();
+        setDraft(v);
+        const hex = v.startsWith("#") ? v : `#${v}`;
+        if (/^#[0-9a-f]{6}$/i.test(hex)) onCommit(hex);
+      }}
+      onBlur={() => setDraft(value)}
+      className="w-full rounded-xl bg-[var(--sch)] px-3 py-2 font-mono text-sm uppercase outline-none"
+    />
+  );
+}
+
 export default function App() {
   const [hist, setHist] = useState<{ past: Settings[]; present: Settings; future: Settings[] }>(() => ({ past: [], present: initialSettings(), future: [] }));
   const s = hist.present;
   const lastPush = useRef(0);
   const set = useCallback((patch: Partial<Settings>, forceRecord = false) => {
+    // Decide outside the updater: StrictMode runs updaters twice, and a side effect in there skews the timing.
+    const now = Date.now();
+    const record = forceRecord || now - lastPush.current > 600;
+    lastPush.current = now;
     setHist((h) => {
-      const now = Date.now();
-      const record = forceRecord || now - lastPush.current > 600;
-      lastPush.current = now;
       const next = { ...h.present, ...patch };
       return record ? { past: [...h.past.slice(-60), h.present], present: next, future: [] } : { ...h, present: next };
     });
@@ -95,7 +121,13 @@ export default function App() {
     setTimeout(() => setToast((t) => (t === m ? null : t)), 2200);
   };
 
-  useEffect(() => localStorage.setItem("kaleido.favs", JSON.stringify(favs)), [favs]);
+  useEffect(() => {
+    try {
+      localStorage.setItem("kaleido.favs", JSON.stringify(favs));
+    } catch {
+      // storage full or blocked (private mode); favorites just won't persist
+    }
+  }, [favs]);
   useEffect(() => {
     const t = setTimeout(() => history.replaceState(null, "", `#s=${encodeSettings(s)}`), 300);
     return () => clearTimeout(t);
@@ -152,8 +184,19 @@ export default function App() {
   const exportPNG = useCallback(async () => {
     if (!svgRef.current) return;
     notify("Rendering PNG…");
-    await downloadPNG(svgRef.current, w, h, scale, `kaleido-${comp.archetype}-${s.seed}`);
+    try {
+      await downloadPNG(svgRef.current, w, h, scale, `kaleido-${comp.archetype}-${s.seed}`);
+    } catch {
+      notify(scale > 1 ? "PNG export failed, try a smaller scale" : "PNG export failed");
+    }
   }, [w, h, scale, comp.archetype, s.seed]);
+
+  const copy = useCallback((text: string, done: string) => {
+    navigator.clipboard.writeText(text).then(
+      () => notify(done),
+      () => notify("Couldn't access the clipboard")
+    );
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -167,13 +210,14 @@ export default function App() {
         return;
       }
       if (mod && e.key.toLowerCase() === "y") return void (e.preventDefault(), redo());
-      if (mod) return;
-      if (e.key === " ") { e.preventDefault(); surprise(); }
-      else if (e.key === "m") mutate();
-      else if (e.key === "f") saveFav();
-      else if (e.key === "g") setGuides((v) => !v);
-      else if (e.key === "c") setCompare((v) => !v);
-      else if (e.key === "e") exportPNG();
+      if (mod || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key === " ") { e.preventDefault(); surprise(); }
+      else if (key === "m") mutate();
+      else if (key === "f") saveFav();
+      else if (key === "g") setGuides((v) => !v);
+      else if (key === "c") setCompare((v) => !v);
+      else if (key === "e") exportPNG();
       else if (e.key === "0") set({ archetype: "auto" }, true);
       else if (/^[1-8]$/.test(e.key)) set({ archetype: ARCHETYPES[Number(e.key) - 1].id }, true);
     };
@@ -181,7 +225,8 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [surprise, mutate, saveFav, exportPNG, undo, redo, set]);
 
-  const variations = useMemo(() => Array.from({ length: 6 }, (_, i) => hashSeed(s.seed, "alt", i)), [s.seed]);
+  // Memoised so each thumb gets a stable settings object; a fresh one per render made every thumb recompose on any state change.
+  const variations = useMemo(() => Array.from({ length: 6 }, (_, i) => ({ ...deferred, seed: hashSeed(deferred.seed, "alt", i) })), [deferred]);
   const roleSwatches = ["primary", "secondary", "tertiary", "primaryContainer", "secondaryContainer", "tertiaryContainer", "inversePrimary", "onPrimaryContainer", "surface", "surfaceContainerHigh"];
   const archLabel = ARCHETYPES.find((a) => a.id === comp.archetype)?.label ?? comp.archetype;
   const toggleFamily = (f: Family) => set({ families: s.families.includes(f) ? s.families.filter((x) => x !== f) : [...s.families, f] }, true);
@@ -265,7 +310,7 @@ export default function App() {
             </div>
             <div className="flex gap-2.5 overflow-x-auto pb-1 pt-1">
               {strip === "variations"
-                ? variations.map((seed, i) => <Thumb key={seed} s={{ ...deferred, seed }} onClick={() => set({ seed }, true)} label={`Seed ${i + 1}`} />)
+                ? variations.map((v, i) => <Thumb key={i} s={v} onClick={() => set({ seed: v.seed }, true)} label={`Seed ${i + 1}`} />)
                 : ARCHETYPES.map((a, i) => (
                     <Thumb key={a.id} s={deferred} archetype={a.id} active={comp.archetype === a.id} onClick={() => set({ archetype: a.id }, true)} label={`${i + 1} · ${a.label}`} />
                   ))}
@@ -405,7 +450,7 @@ export default function App() {
                       <input type="color" value={s.seedHex} onChange={(e) => set({ seedHex: e.target.value })} className="absolute inset-0 cursor-pointer opacity-0" />
                     </label>
                     <div className="flex-1">
-                      <input value={s.seedHex} onChange={(e) => /^#[0-9a-f]{6}$/i.test(e.target.value) && set({ seedHex: e.target.value })} className="w-full rounded-xl bg-[var(--sch)] px-3 py-2 font-mono text-sm uppercase outline-none" />
+                      <HexField value={s.seedHex} onCommit={(hex) => set({ seedHex: hex })} />
                       <button type="button" onClick={() => set({ seedHex: randomSeedHex(Math.random) }, true)} className="mt-1.5 text-xs text-[var(--p)]">⟳ Random hue</button>
                     </div>
                   </div>
@@ -517,11 +562,11 @@ export default function App() {
                   <p className="text-[12px] text-[var(--osv)]">Role-based JSON layout: centre fractions, size as fraction of the short side — follows the system theme live.</p>
                   <div className="grid grid-cols-2 gap-2">
                     <button type="button" onClick={() => downloadJSON(comp, `kaleido-${s.seed}`)} className="rounded-full bg-[var(--sch)] py-2.5 text-sm active:scale-95">DMS JSON</button>
-                    <button type="button" onClick={() => navigator.clipboard.writeText(dmsDeepLink(comp)).then(() => notify("dms:// link copied"))} className="rounded-full bg-[var(--sch)] py-2.5 text-sm active:scale-95">Copy dms:// link</button>
+                    <button type="button" onClick={() => copy(dmsDeepLink(comp), "dms:// link copied")} className="rounded-full bg-[var(--sch)] py-2.5 text-sm active:scale-95">Copy dms:// link</button>
                   </div>
                 </Section>
                 <Section title="Share">
-                  <button type="button" onClick={() => navigator.clipboard.writeText(location.href.split("#")[0] + "#s=" + encodeSettings(s)).then(() => notify("Share URL copied"))} className="w-full rounded-full bg-[var(--tc)] py-2.5 text-sm font-semibold text-[var(--otc)] active:scale-95">
+                  <button type="button" onClick={() => copy(location.href.split("#")[0] + "#s=" + encodeSettings(s), "Share URL copied")} className="w-full rounded-full bg-[var(--tc)] py-2.5 text-sm font-semibold text-[var(--otc)] active:scale-95">
                     Copy shareable URL
                   </button>
                   <p className="text-[11px] text-[var(--osv)]">The whole wallpaper is encoded in the URL (settings + seed → deterministic).</p>

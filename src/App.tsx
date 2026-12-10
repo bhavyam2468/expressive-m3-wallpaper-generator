@@ -87,10 +87,11 @@ export default function App() {
   const s = hist.present;
   const lastPush = useRef(0);
   const set = useCallback((patch: Partial<Settings>, forceRecord = false) => {
+    // Decide outside the updater: StrictMode runs updaters twice, and a side effect in there skews the timing.
+    const now = Date.now();
+    const record = forceRecord || now - lastPush.current > 600;
+    lastPush.current = now;
     setHist((h) => {
-      const now = Date.now();
-      const record = forceRecord || now - lastPush.current > 600;
-      lastPush.current = now;
       const next = { ...h.present, ...patch };
       return record ? { past: [...h.past.slice(-60), h.present], present: next, future: [] } : { ...h, present: next };
     });
@@ -120,7 +121,13 @@ export default function App() {
     setTimeout(() => setToast((t) => (t === m ? null : t)), 2200);
   };
 
-  useEffect(() => localStorage.setItem("kaleido.favs", JSON.stringify(favs)), [favs]);
+  useEffect(() => {
+    try {
+      localStorage.setItem("kaleido.favs", JSON.stringify(favs));
+    } catch {
+      // storage full or blocked (private mode); favorites just won't persist
+    }
+  }, [favs]);
   useEffect(() => {
     const t = setTimeout(() => history.replaceState(null, "", `#s=${encodeSettings(s)}`), 300);
     return () => clearTimeout(t);
@@ -177,8 +184,19 @@ export default function App() {
   const exportPNG = useCallback(async () => {
     if (!svgRef.current) return;
     notify("Rendering PNG…");
-    await downloadPNG(svgRef.current, w, h, scale, `kaleido-${comp.archetype}-${s.seed}`);
+    try {
+      await downloadPNG(svgRef.current, w, h, scale, `kaleido-${comp.archetype}-${s.seed}`);
+    } catch {
+      notify(scale > 1 ? "PNG export failed, try a smaller scale" : "PNG export failed");
+    }
   }, [w, h, scale, comp.archetype, s.seed]);
+
+  const copy = useCallback((text: string, done: string) => {
+    navigator.clipboard.writeText(text).then(
+      () => notify(done),
+      () => notify("Couldn't access the clipboard")
+    );
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -192,13 +210,14 @@ export default function App() {
         return;
       }
       if (mod && e.key.toLowerCase() === "y") return void (e.preventDefault(), redo());
-      if (mod) return;
-      if (e.key === " ") { e.preventDefault(); surprise(); }
-      else if (e.key === "m") mutate();
-      else if (e.key === "f") saveFav();
-      else if (e.key === "g") setGuides((v) => !v);
-      else if (e.key === "c") setCompare((v) => !v);
-      else if (e.key === "e") exportPNG();
+      if (mod || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key === " ") { e.preventDefault(); surprise(); }
+      else if (key === "m") mutate();
+      else if (key === "f") saveFav();
+      else if (key === "g") setGuides((v) => !v);
+      else if (key === "c") setCompare((v) => !v);
+      else if (key === "e") exportPNG();
       else if (e.key === "0") set({ archetype: "auto" }, true);
       else if (/^[1-8]$/.test(e.key)) set({ archetype: ARCHETYPES[Number(e.key) - 1].id }, true);
     };
@@ -542,11 +561,11 @@ export default function App() {
                   <p className="text-[12px] text-[var(--osv)]">Role-based JSON layout: centre fractions, size as fraction of the short side — follows the system theme live.</p>
                   <div className="grid grid-cols-2 gap-2">
                     <button type="button" onClick={() => downloadJSON(comp, `kaleido-${s.seed}`)} className="rounded-full bg-[var(--sch)] py-2.5 text-sm active:scale-95">DMS JSON</button>
-                    <button type="button" onClick={() => navigator.clipboard.writeText(dmsDeepLink(comp)).then(() => notify("dms:// link copied"))} className="rounded-full bg-[var(--sch)] py-2.5 text-sm active:scale-95">Copy dms:// link</button>
+                    <button type="button" onClick={() => copy(dmsDeepLink(comp), "dms:// link copied")} className="rounded-full bg-[var(--sch)] py-2.5 text-sm active:scale-95">Copy dms:// link</button>
                   </div>
                 </Section>
                 <Section title="Share">
-                  <button type="button" onClick={() => navigator.clipboard.writeText(location.href.split("#")[0] + "#s=" + encodeSettings(s)).then(() => notify("Share URL copied"))} className="w-full rounded-full bg-[var(--tc)] py-2.5 text-sm font-semibold text-[var(--otc)] active:scale-95">
+                  <button type="button" onClick={() => copy(location.href.split("#")[0] + "#s=" + encodeSettings(s), "Share URL copied")} className="w-full rounded-full bg-[var(--tc)] py-2.5 text-sm font-semibold text-[var(--otc)] active:scale-95">
                     Copy shareable URL
                   </button>
                   <p className="text-[11px] text-[var(--osv)]">The whole wallpaper is encoded in the URL (settings + seed → deterministic).</p>

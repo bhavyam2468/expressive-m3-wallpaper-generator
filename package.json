@@ -1,11 +1,17 @@
 {
-  "name": "react-vite-tailwind",
+  "name": "kaleido",
   "private": true,
   "version": "0.0.0",
+  "description": "Material 3 Expressive wallpaper composer: seeded, scored layouts with MCU color roles",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bhavyam2468/expressive-m3-wallpaper-generator.git"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "typecheck": "tsc --noEmit",
     "preview": "vite preview"
   },
   "dependencies": {

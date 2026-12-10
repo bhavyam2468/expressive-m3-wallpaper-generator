@@ -225,7 +225,8 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [surprise, mutate, saveFav, exportPNG, undo, redo, set]);
 
-  const variations = useMemo(() => Array.from({ length: 6 }, (_, i) => hashSeed(s.seed, "alt", i)), [s.seed]);
+  // Memoised so each thumb gets a stable settings object; a fresh one per render made every thumb recompose on any state change.
+  const variations = useMemo(() => Array.from({ length: 6 }, (_, i) => ({ ...deferred, seed: hashSeed(deferred.seed, "alt", i) })), [deferred]);
   const roleSwatches = ["primary", "secondary", "tertiary", "primaryContainer", "secondaryContainer", "tertiaryContainer", "inversePrimary", "onPrimaryContainer", "surface", "surfaceContainerHigh"];
   const archLabel = ARCHETYPES.find((a) => a.id === comp.archetype)?.label ?? comp.archetype;
   const toggleFamily = (f: Family) => set({ families: s.families.includes(f) ? s.families.filter((x) => x !== f) : [...s.families, f] }, true);
@@ -309,7 +310,7 @@ export default function App() {
             </div>
             <div className="flex gap-2.5 overflow-x-auto pb-1 pt-1">
               {strip === "variations"
-                ? variations.map((seed, i) => <Thumb key={seed} s={{ ...deferred, seed }} onClick={() => set({ seed }, true)} label={`Seed ${i + 1}`} />)
+                ? variations.map((v, i) => <Thumb key={i} s={v} onClick={() => set({ seed: v.seed }, true)} label={`Seed ${i + 1}`} />)
                 : ARCHETYPES.map((a, i) => (
                     <Thumb key={a.id} s={deferred} archetype={a.id} active={comp.archetype === a.id} onClick={() => set({ archetype: a.id }, true)} label={`${i + 1} · ${a.label}`} />
                   ))}

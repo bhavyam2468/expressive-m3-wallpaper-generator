@@ -1,4 +1,4 @@
-import { forwardRef, useId, useMemo, type ReactNode } from "react";
+import { forwardRef, memo, useId, useMemo, type ReactNode } from "react";
 import type { Composition, Layer } from "../lib/compose";
 import { getShape } from "../lib/shapes";
 import { makeRng, hashSeed } from "../lib/rng";
@@ -13,7 +13,8 @@ type Props = {
 
 const tf = (l: Layer, dx = 0, dy = 0) => `translate(${(l.cx + dx).toFixed(2)} ${(l.cy + dy).toFixed(2)}) rotate(${l.rot.toFixed(2)}) scale(${(l.size / 2).toFixed(3)})`;
 
-function Pattern({ comp, uid, opacity }: { comp: Composition; uid: string; opacity: number }) {
+// Memoised: dense patterns (halftone, seigaiha) are thousands of nodes on wide formats.
+const Pattern = memo(function Pattern({ comp, uid, opacity }: { comp: Composition; uid: string; opacity: number }) {
   const { w, h, bg } = comp;
   const u = (Math.min(w, h) / 1080) * bg.patternScale;
   const col = bg.patternHex;
@@ -184,9 +185,9 @@ function Pattern({ comp, uid, opacity }: { comp: Composition; uid: string; opaci
       return null;
   }
   return <g opacity={opacity}>{body}</g>;
-}
+});
 
-export const Wallpaper = forwardRef<SVGSVGElement, Props>(function Wallpaper({ comp, depth, autoCoordinate, className, style }, ref) {
+export const Wallpaper = memo(forwardRef<SVGSVGElement, Props>(function Wallpaper({ comp, depth, autoCoordinate, className, style }, ref) {
   const rid = useId().replace(/:/g, "");
   const { w, h, layers, bg } = comp;
   const S = Math.min(w, h);
@@ -240,7 +241,7 @@ export const Wallpaper = forwardRef<SVGSVGElement, Props>(function Wallpaper({ c
       {shapes}
     </svg>
   );
-});
+}));
 
 /** Non-exported overlay: thirds grid, focal points, weighted centroid, keep-out zones, clock mock. */
 export function Guides({ comp, showGrid, showClock }: { comp: Composition; showGrid: boolean; showClock: boolean }) {
